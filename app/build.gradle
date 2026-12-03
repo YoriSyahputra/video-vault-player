@@ -1,0 +1,91 @@
+plugins {
+    id 'com.android.application'
+}
+
+android {
+    namespace 'com.zenith.vaultplayer'
+    compileSdk 35
+    ndkVersion "27.2.12479018"
+
+    defaultConfig {
+        applicationId "com.zenith.vaultplayer"
+        minSdk 26
+        targetSdk 35
+        versionCode 1
+        versionName "1.0.0"
+
+        ndk {
+            abiFilters "arm64-v8a"
+        }
+    }
+
+    buildTypes {
+        release {
+            minifyEnabled true
+            shrinkResources true
+            proguardFiles getDefaultProguardFile('proguard-android-optimize.txt'), 'proguard-rules.pro'
+        }
+        debug {
+            minifyEnabled false
+        }
+    }
+
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_17
+        targetCompatibility JavaVersion.VERSION_17
+    }
+
+    buildFeatures {
+        buildConfig true
+    }
+
+    packaging {
+        jniLibs {
+            useLegacyPackaging = false
+        }
+    }
+}
+
+tasks.register('cargoNdkBuild', Exec) {
+    def rustDir = file("${rootDir}/rust-core")
+    def cargoManifest = file("${rustDir}/Cargo.toml")
+    onlyIf { cargoManifest.exists() }
+
+    doFirst {
+        def ndkDir = System.getenv("ANDROID_NDK_HOME")
+        if (ndkDir == null || ndkDir.trim().isEmpty()) {
+            ndkDir = "${android.sdkDirectory}/ndk/${android.ndkVersion}"
+        }
+        def userHome = System.getProperty("user.home")
+        def cargoHomeBin = "${userHome}/.cargo/bin"
+        def cargoExe = file("${cargoHomeBin}/cargo").exists() ? "${cargoHomeBin}/cargo" : "cargo"
+        def currentPath = System.getenv("PATH") ?: ""
+        if (!currentPath.contains(cargoHomeBin)) {
+            environment "PATH", "${cargoHomeBin}:${currentPath}"
+        }
+        environment "ANDROID_NDK_HOME", ndkDir
+        environment "CARGO_BUILD_JOBS", "2"
+
+        workingDir rustDir
+        commandLine cargoExe, "ndk", "-t", "arm64-v8a", "-p", "26",
+                "-o", "${projectDir}/src/main/jniLibs", "build", "--release"
+    }
+}
+
+preBuild.dependsOn(cargoNdkBuild)
+
+dependencies {
+    implementation platform('org.jetbrains.kotlin:kotlin-bom:1.8.22')
+
+    implementation 'androidx.appcompat:appcompat:1.7.0'
+    implementation 'androidx.core:core:1.13.1'
+    implementation 'androidx.activity:activity:1.9.2'
+    implementation 'androidx.annotation:annotation:1.8.2'
+    implementation 'androidx.recyclerview:recyclerview:1.3.2'
+    implementation 'androidx.swiperefreshlayout:swiperefreshlayout:1.1.0'
+    implementation 'androidx.biometric:biometric:1.1.0'
+
+    implementation 'androidx.media3:media3-exoplayer:1.4.1'
+    implementation 'androidx.media3:media3-ui:1.4.1'
+    implementation 'androidx.media3:media3-common:1.4.1'
+}

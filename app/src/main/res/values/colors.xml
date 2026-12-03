@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="bg_amoled">#000000</color>
+    <color name="surface_card">#0B0B10</color>
+    <color name="surface_elevated">#14141F</color>
+    <color name="stroke_subtle">#1F1F2E</color>
+
+    <color name="neon_purple">#A855F7</color>
+    <color name="neon_cyan">#06B6D4</color>
+    <color name="neon_purple_soft">#26A855F7</color>
+    <color name="neon_cyan_soft">#2606B6D4</color>
+
+    <color name="text_primary">#F8FAFC</color>
+    <color name="text_secondary">#94A3B8</color>
+    <color name="text_muted">#64748B</color>
+
+    <color name="danger_red">#EF4444</color>
+    <color name="scrim_hud">#CC050509</color>
+</resources>

@@ -1,0 +1,21 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <style name="Theme.ZenithPlayer" parent="Theme.AppCompat.NoActionBar">
+        <item name="android:windowBackground">@color/bg_amoled</item>
+        <item name="android:colorBackground">@color/bg_amoled</item>
+        <item name="android:statusBarColor">@color/bg_amoled</item>
+        <item name="android:navigationBarColor">@color/bg_amoled</item>
+        <item name="colorPrimary">@color/neon_purple</item>
+        <item name="colorPrimaryDark">@color/bg_amoled</item>
+        <item name="colorAccent">@color/neon_cyan</item>
+        <item name="android:textColorPrimary">@color/text_primary</item>
+        <item name="android:textColorSecondary">@color/text_secondary</item>
+    </style>
+
+    <style name="Theme.ZenithPlayer.Player" parent="Theme.ZenithPlayer">
+        <item name="android:windowFullscreen">true</item>
+        <item name="android:windowBackground">@color/bg_amoled</item>
+        <item name="android:statusBarColor">@android:color/transparent</item>
+        <item name="android:navigationBarColor">@android:color/transparent</item>
+    </style>
+</resources>

@@ -1,0 +1,24 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Zenith Player</string>
+    <string name="vault_subtitle">Encrypted Private Media Vault</string>
+    <string name="create_pin_title">Create Vault PIN</string>
+    <string name="create_pin_hint">Enter a 4–6 digit PIN, then tap ✓</string>
+    <string name="confirm_pin_title">Confirm Vault PIN</string>
+    <string name="confirm_pin_hint">Re-enter your PIN to lock the vault</string>
+    <string name="unlock_pin_title">Unlock Zenith Vault</string>
+    <string name="unlock_pin_hint">Enter your 4–6 digit PIN or use biometric</string>
+    <string name="unlock_biometric">Unlock with Biometric</string>
+    <string name="use_vault_pin">Use Vault PIN</string>
+    <string name="pin_mismatch_error">PINs did not match. Start again.</string>
+    <string name="pin_invalid_error">Incorrect PIN</string>
+    <string name="pin_cooldown_error">Too many attempts. Wait %1$ds.</string>
+    <string name="gallery_empty_title">No Local Videos Found</string>
+    <string name="gallery_empty_subtitle">Pull down to refresh once videos are stored on your device.</string>
+    <string name="permission_title">Video Library Access Needed</string>
+    <string name="permission_subtitle">Zenith Player scans MediaStore offline on-device. Grant video access to browse your local library.</string>
+    <string name="grant_access">Grant Access</string>
+    <string name="open_settings">Open App Settings</string>
+    <string name="lock_now">Lock Vault</string>
+    <string name="toggle_layout">Toggle Grid / List</string>
+</resources>

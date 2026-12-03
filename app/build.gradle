@@ -67,7 +67,7 @@ tasks.register('cargoNdkBuild', Exec) {
         environment "CARGO_BUILD_JOBS", "2"
 
         workingDir rustDir
-        commandLine cargoExe, "ndk", "-t", "arm64-v8a", "-p", "26",
+        commandLine cargoExe, "ndk", "-t", "arm64-v8a", "--platform", "26",
                 "-o", "${projectDir}/src/main/jniLibs", "build", "--release"
     }
 }

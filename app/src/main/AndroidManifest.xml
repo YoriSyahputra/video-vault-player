@@ -10,11 +10,29 @@
     <uses-permission android:name="android.permission.VIBRATE" />
 
     <application
+        android:name=".ZenithApp"
         android:allowBackup="false"
         android:icon="@mipmap/ic_launcher"
         android:label="@string/app_name"
         android:roundIcon="@mipmap/ic_launcher_round"
         android:supportsRtl="true"
-        android:theme="@style/Theme.ZenithPlayer" />
+        android:theme="@style/Theme.ZenithPlayer">
+
+        <activity
+            android:name=".auth.VaultLockActivity"
+            android:exported="true"
+            android:launchMode="singleTop"
+            android:screenOrientation="portrait">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity>
+
+        <activity
+            android:name=".gallery.GalleryActivity"
+            android:exported="false" />
+
+    </application>
 
 </manifest>

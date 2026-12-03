@@ -51,24 +51,25 @@ tasks.register('cargoNdkBuild', Exec) {
     def cargoManifest = file("${rustDir}/Cargo.toml")
     onlyIf { cargoManifest.exists() }
 
+    def userHome = System.getProperty("user.home")
+    def cargoHomeBin = "${userHome}/.cargo/bin"
+    def cargoExe = file("${cargoHomeBin}/cargo").exists() ? "${cargoHomeBin}/cargo" : "cargo"
+    def currentPath = System.getenv("PATH") ?: ""
+    if (!currentPath.contains(cargoHomeBin)) {
+        environment "PATH", "${cargoHomeBin}:${currentPath}"
+    }
+    environment "CARGO_BUILD_JOBS", "2"
+
+    workingDir rustDir
+    commandLine cargoExe, "ndk", "-t", "arm64-v8a", "--platform", "26",
+            "-o", "${projectDir}/src/main/jniLibs", "build", "--release"
+
     doFirst {
         def ndkDir = System.getenv("ANDROID_NDK_HOME")
         if (ndkDir == null || ndkDir.trim().isEmpty()) {
             ndkDir = "${android.sdkDirectory}/ndk/${android.ndkVersion}"
         }
-        def userHome = System.getProperty("user.home")
-        def cargoHomeBin = "${userHome}/.cargo/bin"
-        def cargoExe = file("${cargoHomeBin}/cargo").exists() ? "${cargoHomeBin}/cargo" : "cargo"
-        def currentPath = System.getenv("PATH") ?: ""
-        if (!currentPath.contains(cargoHomeBin)) {
-            environment "PATH", "${cargoHomeBin}:${currentPath}"
-        }
         environment "ANDROID_NDK_HOME", ndkDir
-        environment "CARGO_BUILD_JOBS", "2"
-
-        workingDir rustDir
-        commandLine cargoExe, "ndk", "-t", "arm64-v8a", "--platform", "26",
-                "-o", "${projectDir}/src/main/jniLibs", "build", "--release"
     }
 }
 

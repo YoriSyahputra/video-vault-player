@@ -1,22 +1,23 @@
 package com.zenith.vaultplayer.gallery;
 
-import android.Manifest;
+import android.app.PendingIntent;
 import android.content.Intent;
-import android.content.pm.PackageManager;
 import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
-import android.provider.Settings;
+import android.provider.MediaStore;
 import android.view.View;
 import android.widget.ImageButton;
 import android.widget.TextView;
+import android.widget.Toast;
 
 import androidx.activity.result.ActivityResultLauncher;
+import androidx.activity.result.IntentSenderRequest;
 import androidx.activity.result.contract.ActivityResultContracts;
 import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
+import androidx.appcompat.app.AlertDialog;
 import androidx.appcompat.app.AppCompatActivity;
-import androidx.core.content.ContextCompat;
 import androidx.recyclerview.widget.GridLayoutManager;
 import androidx.recyclerview.widget.LinearLayoutManager;
 import androidx.recyclerview.widget.RecyclerView;
@@ -25,34 +26,69 @@ import androidx.swiperefreshlayout.widget.SwipeRefreshLayout;
 import com.zenith.vaultplayer.R;
 import com.zenith.vaultplayer.auth.VaultSessionManager;
 import com.zenith.vaultplayer.player.PlayerActivity;
+import com.zenith.vaultplayer.vault.VaultDatabaseHelper;
+import com.zenith.vaultplayer.vault.VaultStorageManager;
+import com.zenith.vaultplayer.vault.VaultVideoItem;
 
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
 
 /**
- * Local MediaStore video browser with async indexing, Grid/List view toggle,
- * and automatic vault lock enforcement on resume.
+ * Private Vault main gallery listing isolated {@code .zvlt} videos stored inside
+ * app-private storage, with atomic import/hide and restore flows.
  */
 public class GalleryActivity extends AppCompatActivity {
 
     private RecyclerView recyclerVideos;
     private SwipeRefreshLayout swipeRefresh;
     private View emptyState;
-    private View permissionState;
+    private View importProgressOverlay;
+    private TextView tvImportProgressTitle;
+    private TextView tvImportProgressDetail;
     private TextView tvVideoCount;
     private ImageButton btnToggleLayout;
 
-    private VideoRepository repository;
+    private VaultStorageManager vaultStorage;
     private ThumbnailLoader thumbnailLoader;
     private VideoAdapter adapter;
 
     private boolean gridMode = true;
-    private boolean hasAttemptedAutoPermission = false;
+    private boolean importing = false;
 
-    private final ActivityResultLauncher<String[]> permissionLauncher =
+    private final ActivityResultLauncher<Intent> importPickerLauncher =
             registerForActivityResult(
-                    new ActivityResultContracts.RequestMultiplePermissions(),
-                    result -> refreshGalleryState()
+                    new ActivityResultContracts.StartActivityForResult(),
+                    result -> {
+                        if (result.getResultCode() == RESULT_OK && result.getData() != null) {
+                            ArrayList<String> uriStrings = result.getData()
+                                    .getStringArrayListExtra(VaultImportPickerActivity.EXTRA_SELECTED_URIS);
+                            if (uriStrings != null && !uriStrings.isEmpty()) {
+                                startVaultImport(uriStrings);
+                            }
+                        }
+                    }
+            );
+
+    private final ActivityResultLauncher<IntentSenderRequest> deleteOriginalLauncher =
+            registerForActivityResult(
+                    new ActivityResultContracts.StartIntentSenderForResult(),
+                    result -> {
+                        if (result.getResultCode() == RESULT_OK) {
+                            Toast.makeText(
+                                    this,
+                                    "Imported & hidden originals from Gallery",
+                                    Toast.LENGTH_SHORT
+                            ).show();
+                        } else {
+                            Toast.makeText(
+                                    this,
+                                    "Imported into Vault (originals kept in Gallery)",
+                                    Toast.LENGTH_SHORT
+                            ).show();
+                        }
+                        refreshVaultList();
+                    }
             );
 
     @Override
@@ -60,9 +96,19 @@ public class GalleryActivity extends AppCompatActivity {
         super.onCreate(savedInstanceState);
         setContentView(R.layout.activity_gallery);
 
-        repository = new VideoRepository(this);
+        vaultStorage = new VaultStorageManager(this);
         thumbnailLoader = new ThumbnailLoader(this);
-        adapter = new VideoAdapter(thumbnailLoader, this::openVideoPlayer);
+        adapter = new VideoAdapter(thumbnailLoader, new VideoAdapter.OnVideoActionListener() {
+            @Override
+            public void onVideoClick(@NonNull VaultVideoItem item) {
+                openVideoPlayer(item);
+            }
+
+            @Override
+            public void onVideoMenuClick(@NonNull VaultVideoItem item, @NonNull View anchor) {
+                showItemActionDialog(item);
+            }
+        });
 
         bindViews();
         applyLayoutManager();
@@ -74,14 +120,14 @@ public class GalleryActivity extends AppCompatActivity {
         if (VaultSessionManager.getInstance().enforceLockIfNeeded(this)) {
             return;
         }
-        refreshGalleryState();
+        refreshVaultList();
     }
 
     @Override
     protected void onDestroy() {
         super.onDestroy();
-        if (repository != null) {
-            repository.shutdown();
+        if (vaultStorage != null) {
+            vaultStorage.shutdown();
         }
         if (thumbnailLoader != null) {
             thumbnailLoader.release();
@@ -92,7 +138,9 @@ public class GalleryActivity extends AppCompatActivity {
         recyclerVideos = findViewById(R.id.recyclerVideos);
         swipeRefresh = findViewById(R.id.swipeRefresh);
         emptyState = findViewById(R.id.emptyState);
-        permissionState = findViewById(R.id.permissionState);
+        importProgressOverlay = findViewById(R.id.importProgressOverlay);
+        tvImportProgressTitle = findViewById(R.id.tvImportProgressTitle);
+        tvImportProgressDetail = findViewById(R.id.tvImportProgressDetail);
         tvVideoCount = findViewById(R.id.tvVideoCount);
         btnToggleLayout = findViewById(R.id.btnToggleLayout);
 
@@ -101,7 +149,7 @@ public class GalleryActivity extends AppCompatActivity {
 
         swipeRefresh.setProgressBackgroundColorSchemeResource(R.color.surface_elevated);
         swipeRefresh.setColorSchemeResources(R.color.neon_cyan, R.color.neon_purple);
-        swipeRefresh.setOnRefreshListener(this::refreshGalleryState);
+        swipeRefresh.setOnRefreshListener(this::refreshVaultList);
 
         btnToggleLayout.setOnClickListener(v -> {
             gridMode = !gridMode;
@@ -114,8 +162,11 @@ public class GalleryActivity extends AppCompatActivity {
         findViewById(R.id.btnLockVault).setOnClickListener(
                 v -> VaultSessionManager.getInstance().lockNow(this));
 
-        findViewById(R.id.btnGrantAccess).setOnClickListener(v -> requestVideoPermission());
-        findViewById(R.id.btnOpenSettings).setOnClickListener(v -> openAppSettings());
+        findViewById(R.id.btnAddVaultFab).setOnClickListener(v -> {
+            if (!importing) {
+                importPickerLauncher.launch(new Intent(this, VaultImportPickerActivity.class));
+            }
+        });
     }
 
     private void applyLayoutManager() {
@@ -126,28 +177,16 @@ public class GalleryActivity extends AppCompatActivity {
         }
     }
 
-    private void refreshGalleryState() {
-        if (!hasVideoReadPermission()) {
-            swipeRefresh.setRefreshing(false);
-            recyclerVideos.setVisibility(View.GONE);
-            emptyState.setVisibility(View.GONE);
-            permissionState.setVisibility(View.VISIBLE);
-            tvVideoCount.setText("Permission required");
-            if (!hasAttemptedAutoPermission) {
-                hasAttemptedAutoPermission = true;
-                requestVideoPermission();
-            }
-            return;
-        }
-
-        permissionState.setVisibility(View.GONE);
-        recyclerVideos.setVisibility(View.VISIBLE);
+    private void refreshVaultList() {
         swipeRefresh.setRefreshing(true);
-
-        repository.loadVideos(this::onVideosLoaded);
+        vaultStorage.queryVaultVideos(
+                null,
+                VaultDatabaseHelper.SortOrder.DATE_DESC,
+                this::onVaultVideosLoaded
+        );
     }
 
-    private void onVideosLoaded(@NonNull List<VideoItem> videos) {
+    private void onVaultVideosLoaded(@NonNull List<VaultVideoItem> videos, int totalVaultCount) {
         if (isFinishing() || isDestroyed()) {
             return;
         }
@@ -156,59 +195,143 @@ public class GalleryActivity extends AppCompatActivity {
 
         if (videos.isEmpty()) {
             emptyState.setVisibility(View.VISIBLE);
-            tvVideoCount.setText("0 videos • Local Vault");
+            tvVideoCount.setText("0 videos • Private Vault");
         } else {
             emptyState.setVisibility(View.GONE);
             tvVideoCount.setText(String.format(
                     Locale.US,
-                    "%d %s • Local Vault",
-                    videos.size(),
-                    videos.size() == 1 ? "video" : "videos"
+                    "%d %s • Private Vault",
+                    totalVaultCount,
+                    totalVaultCount == 1 ? "video" : "videos"
             ));
         }
     }
 
-    private boolean hasVideoReadPermission() {
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
-            boolean full = ContextCompat.checkSelfPermission(
-                    this, Manifest.permission.READ_MEDIA_VIDEO) == PackageManager.PERMISSION_GRANTED;
-            boolean selected = ContextCompat.checkSelfPermission(
-                    this, Manifest.permission.READ_MEDIA_VISUAL_USER_SELECTED) == PackageManager.PERMISSION_GRANTED;
-            return full || selected;
+    private void startVaultImport(@NonNull List<String> uriStrings) {
+        List<Uri> uris = new ArrayList<>(uriStrings.size());
+        for (String raw : uriStrings) {
+            uris.add(Uri.parse(raw));
         }
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-            return ContextCompat.checkSelfPermission(
-                    this, Manifest.permission.READ_MEDIA_VIDEO) == PackageManager.PERMISSION_GRANTED;
-        }
-        return ContextCompat.checkSelfPermission(
-                this, Manifest.permission.READ_EXTERNAL_STORAGE) == PackageManager.PERMISSION_GRANTED;
+
+        importing = true;
+        importProgressOverlay.setVisibility(View.VISIBLE);
+        tvImportProgressTitle.setText("Importing into Private Vault…");
+        tvImportProgressDetail.setText("Preparing " + uris.size() + " video(s)");
+
+        vaultStorage.importVideos(uris, new VaultStorageManager.ImportProgressListener() {
+            @Override
+            public void onProgress(int completedCount, int totalCount, @NonNull String currentTitle) {
+                if (isFinishing() || isDestroyed()) {
+                    return;
+                }
+                tvImportProgressTitle.setText(String.format(
+                        Locale.US, "Importing %d/%d into Private Vault…", completedCount, totalCount));
+                tvImportProgressDetail.setText(currentTitle);
+            }
+
+            @Override
+            public void onComplete(@NonNull VaultStorageManager.ImportResult result) {
+                importing = false;
+                if (isFinishing() || isDestroyed()) {
+                    return;
+                }
+                importProgressOverlay.setVisibility(View.GONE);
+                refreshVaultList();
+
+                if (result.importedCount > 0 && !result.mediaStoreUrisToDelete.isEmpty()
+                        && Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                    launchSystemDeleteOriginals(result.mediaStoreUrisToDelete);
+                } else if (result.importedCount > 0) {
+                    String msg = result.failedCount > 0
+                            ? String.format(Locale.US, "Imported %d (%d failed)", result.importedCount, result.failedCount)
+                            : String.format(Locale.US, "Imported %d video(s) into Vault", result.importedCount);
+                    Toast.makeText(GalleryActivity.this, msg, Toast.LENGTH_SHORT).show();
+                } else {
+                    Toast.makeText(GalleryActivity.this, "Unable to import selected video(s)", Toast.LENGTH_SHORT).show();
+                }
+            }
+        });
     }
 
-    private void requestVideoPermission() {
-        VaultSessionManager.getInstance().suppressNextBackgroundLock();
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
-            permissionLauncher.launch(new String[]{
-                    Manifest.permission.READ_MEDIA_VIDEO,
-                    Manifest.permission.READ_MEDIA_VISUAL_USER_SELECTED
-            });
-        } else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-            permissionLauncher.launch(new String[]{Manifest.permission.READ_MEDIA_VIDEO});
-        } else {
-            permissionLauncher.launch(new String[]{Manifest.permission.READ_EXTERNAL_STORAGE});
+    private void launchSystemDeleteOriginals(@NonNull List<Uri> uris) {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R || uris.isEmpty()) {
+            return;
+        }
+        try {
+            VaultSessionManager.getInstance().suppressNextBackgroundLock();
+            PendingIntent pendingIntent = MediaStore.createDeleteRequest(getContentResolver(), uris);
+            deleteOriginalLauncher.launch(
+                    new IntentSenderRequest.Builder(pendingIntent.getIntentSender()).build());
+        } catch (RuntimeException e) {
+            Toast.makeText(
+                    this,
+                    "Imported into Vault (system delete prompt unavailable)",
+                    Toast.LENGTH_SHORT
+            ).show();
         }
     }
 
-    private void openAppSettings() {
-        VaultSessionManager.getInstance().suppressNextBackgroundLock();
-        Intent intent = new Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS);
-        intent.setData(Uri.fromParts("package", getPackageName(), null));
-        startActivity(intent);
+    private void showItemActionDialog(@NonNull VaultVideoItem item) {
+        String[] actions = {"Restore to Gallery", "Delete Permanently"};
+        new AlertDialog.Builder(this)
+                .setTitle(item.getDisplayTitle())
+                .setItems(actions, (dialog, which) -> {
+                    if (which == 0) {
+                        confirmRestoreToGallery(item);
+                    } else if (which == 1) {
+                        confirmPermanentDelete(item);
+                    }
+                })
+                .show();
     }
 
-    private void openVideoPlayer(@NonNull VideoItem item) {
+    private void confirmRestoreToGallery(@NonNull VaultVideoItem item) {
+        new AlertDialog.Builder(this)
+                .setTitle("Restore to Gallery")
+                .setMessage("Export \"" + item.getDisplayTitle() + "\" back to Movies/ZenithRestored?")
+                .setPositiveButton("Restore & Remove", (d, w) -> performRestore(item, true))
+                .setNeutralButton("Keep Vault Copy", (d, w) -> performRestore(item, false))
+                .setNegativeButton("Cancel", null)
+                .show();
+    }
+
+    private void performRestore(@NonNull VaultVideoItem item, boolean removeFromVault) {
+        vaultStorage.restoreVideoToGallery(item, removeFromVault, (success, errorMessage) -> {
+            if (isFinishing() || isDestroyed()) {
+                return;
+            }
+            if (success) {
+                if (removeFromVault) {
+                    thumbnailLoader.evictVaultThumbnail(item.getUuid());
+                    refreshVaultList();
+                }
+                Toast.makeText(this, "Restored to Movies/ZenithRestored", Toast.LENGTH_SHORT).show();
+            } else {
+                Toast.makeText(
+                        this,
+                        errorMessage != null ? errorMessage : "Restore failed",
+                        Toast.LENGTH_SHORT
+                ).show();
+            }
+        });
+    }
+
+    private void confirmPermanentDelete(@NonNull VaultVideoItem item) {
+        new AlertDialog.Builder(this)
+                .setTitle("Delete Permanently")
+                .setMessage("Permanently erase \"" + item.getDisplayTitle() + "\" from the private vault?")
+                .setPositiveButton("Delete", (d, w) -> vaultStorage.deletePermanently(item, () -> {
+                    thumbnailLoader.evictVaultThumbnail(item.getUuid());
+                    refreshVaultList();
+                }))
+                .setNegativeButton("Cancel", null)
+                .show();
+    }
+
+    private void openVideoPlayer(@NonNull VaultVideoItem item) {
         Intent intent = new Intent(this, PlayerActivity.class);
-        intent.putExtra(PlayerActivity.EXTRA_VIDEO_URI, item.getUri().toString());
-        intent.putExtra(PlayerActivity.EXTRA_VIDEO_TITLE, item.getTitle());
+        intent.putExtra(PlayerActivity.EXTRA_VIDEO_URI, item.getFileUri().toString());
+        intent.putExtra(PlayerActivity.EXTRA_VIDEO_TITLE, item.getDisplayTitle());
         intent.putExtra(PlayerActivity.EXTRA_VIDEO_DURATION_MS, item.getDurationMs());
         startActivity(intent);
     }

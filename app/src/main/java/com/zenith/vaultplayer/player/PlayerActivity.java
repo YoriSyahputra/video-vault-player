@@ -29,9 +29,11 @@ import androidx.media3.common.C;
 import androidx.media3.common.MediaItem;
 import androidx.media3.common.Player;
 import androidx.media3.common.util.UnstableApi;
+import androidx.media3.datasource.DefaultDataSource;
 import androidx.media3.exoplayer.DefaultLoadControl;
 import androidx.media3.exoplayer.ExoPlayer;
 import androidx.media3.exoplayer.SeekParameters;
+import androidx.media3.exoplayer.source.DefaultMediaSourceFactory;
 import androidx.media3.ui.AspectRatioFrameLayout;
 import androidx.media3.ui.PlayerView;
 
@@ -321,7 +323,9 @@ public class PlayerActivity extends AppCompatActivity {
                 .setPrioritizeTimeOverSizeThresholds(false)
                 .build();
 
+        DefaultDataSource.Factory dataSourceFactory = new DefaultDataSource.Factory(this);
         player = new ExoPlayer.Builder(this)
+                .setMediaSourceFactory(new DefaultMediaSourceFactory(dataSourceFactory))
                 .setLoadControl(loadControl)
                 .build();
         player.setSeekParameters(SeekParameters.EXACT);

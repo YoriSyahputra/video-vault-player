@@ -5,6 +5,7 @@ import android.view.LayoutInflater;
 import android.view.View;
 import android.view.ViewGroup;
 import android.view.ViewOutlineProvider;
+import android.widget.ImageButton;
 import android.widget.ImageView;
 import android.widget.TextView;
 
@@ -12,30 +13,33 @@ import androidx.annotation.NonNull;
 import androidx.recyclerview.widget.RecyclerView;
 
 import com.zenith.vaultplayer.R;
+import com.zenith.vaultplayer.vault.VaultVideoItem;
 
 import java.util.ArrayList;
 import java.util.List;
 
 /**
- * RecyclerView adapter supporting seamless toggling between 2-column Grid and List modes.
+ * RecyclerView adapter for private vault videos supporting 2-column Grid / List views
+ * and per-item management actions.
  */
 public final class VideoAdapter extends RecyclerView.Adapter<VideoAdapter.VideoViewHolder> {
 
-    public interface OnVideoClickListener {
-        void onVideoClick(@NonNull VideoItem item);
+    public interface OnVideoActionListener {
+        void onVideoClick(@NonNull VaultVideoItem item);
+        void onVideoMenuClick(@NonNull VaultVideoItem item, @NonNull View anchor);
     }
 
     private static final int VIEW_TYPE_GRID = 0;
     private static final int VIEW_TYPE_LIST = 1;
 
-    private final List<VideoItem> items = new ArrayList<>();
+    private final List<VaultVideoItem> items = new ArrayList<>();
     private final ThumbnailLoader thumbnailLoader;
-    private final OnVideoClickListener listener;
+    private final OnVideoActionListener listener;
     private boolean gridMode = true;
 
     public VideoAdapter(
             @NonNull ThumbnailLoader thumbnailLoader,
-            @NonNull OnVideoClickListener listener
+            @NonNull OnVideoActionListener listener
     ) {
         this.thumbnailLoader = thumbnailLoader;
         this.listener = listener;
@@ -49,7 +53,7 @@ public final class VideoAdapter extends RecyclerView.Adapter<VideoAdapter.VideoV
         }
     }
 
-    public void submitList(@NonNull List<VideoItem> newItems) {
+    public void submitList(@NonNull List<VaultVideoItem> newItems) {
         items.clear();
         items.addAll(newItems);
         notifyDataSetChanged();
@@ -77,13 +81,21 @@ public final class VideoAdapter extends RecyclerView.Adapter<VideoAdapter.VideoV
 
     @Override
     public void onBindViewHolder(@NonNull VideoViewHolder holder, int position) {
-        VideoItem item = items.get(position);
-        holder.tvTitle.setText(item.getTitle());
+        VaultVideoItem item = items.get(position);
+        holder.tvTitle.setText(item.getDisplayTitle());
         holder.tvDuration.setText(item.getFormattedDuration());
-        holder.tvResolution.setText(item.getResolutionBadge());
+        holder.tvResolution.setText(item.getFormatBadge());
         holder.tvMeta.setText(item.getMetadataSummary());
-        thumbnailLoader.load(item, holder.ivThumbnail);
+        thumbnailLoader.loadVaultThumbnail(item, holder.ivThumbnail);
+
         holder.itemView.setOnClickListener(v -> listener.onVideoClick(item));
+        holder.itemView.setOnLongClickListener(v -> {
+            listener.onVideoMenuClick(item, holder.btnMore != null ? holder.btnMore : v);
+            return true;
+        });
+        if (holder.btnMore != null) {
+            holder.btnMore.setOnClickListener(v -> listener.onVideoMenuClick(item, v));
+        }
     }
 
     @Override
@@ -97,6 +109,7 @@ public final class VideoAdapter extends RecyclerView.Adapter<VideoAdapter.VideoV
         final TextView tvDuration;
         final TextView tvResolution;
         final TextView tvMeta;
+        final ImageButton btnMore;
 
         VideoViewHolder(@NonNull View itemView) {
             super(itemView);
@@ -105,6 +118,7 @@ public final class VideoAdapter extends RecyclerView.Adapter<VideoAdapter.VideoV
             tvDuration = itemView.findViewById(R.id.tvDuration);
             tvResolution = itemView.findViewById(R.id.tvResolution);
             tvMeta = itemView.findViewById(R.id.tvMeta);
+            btnMore = itemView.findViewById(R.id.btnMore);
 
             float radiusPx = itemView.getResources().getDisplayMetrics().density * 8f;
             ivThumbnail.setOutlineProvider(new ViewOutlineProvider() {

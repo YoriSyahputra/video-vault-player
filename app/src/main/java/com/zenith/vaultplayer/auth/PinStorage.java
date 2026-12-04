@@ -7,9 +7,11 @@ import android.text.TextUtils;
 import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
 
+import com.zenith.vaultplayer.vault.VaultDatabaseHelper;
+
 /**
- * Private SharedPreferences persistence for the Argon2id PIN PHC string
- * and brute-force cooldown state.
+ * Private SharedPreferences persistence for the Argon2id PIN PHC string,
+ * brute-force cooldown state, and user vault sort preference.
  */
 public final class PinStorage {
 
@@ -17,6 +19,7 @@ public final class PinStorage {
     private static final String KEY_PIN_HASH = "pin_phc_hash";
     private static final String KEY_FAILED_ATTEMPTS = "failed_attempts";
     private static final String KEY_LOCKOUT_UNTIL_MS = "lockout_until_ms";
+    private static final String KEY_SORT_ORDER = "vault_sort_order";
 
     private static final int MAX_ATTEMPTS_BEFORE_COOLDOWN = 5;
     private static final long COOLDOWN_DURATION_MS = 5_000L;
@@ -71,5 +74,18 @@ public final class PinStorage {
         }
         long clampedRemaining = Math.min(COOLDOWN_DURATION_MS, untilMs - nowMs);
         return (int) Math.ceil(clampedRemaining / 1000.0);
+    }
+
+    @NonNull
+    public static VaultDatabaseHelper.SortOrder getSortOrder(@NonNull Context context) {
+        return VaultDatabaseHelper.SortOrder.fromName(
+                prefs(context).getString(KEY_SORT_ORDER, null));
+    }
+
+    public static void saveSortOrder(
+            @NonNull Context context,
+            @NonNull VaultDatabaseHelper.SortOrder order
+    ) {
+        prefs(context).edit().putString(KEY_SORT_ORDER, order.name()).apply();
     }
 }

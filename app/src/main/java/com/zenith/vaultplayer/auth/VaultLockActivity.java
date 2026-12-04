@@ -16,6 +16,7 @@ import android.view.WindowManager;
 import android.widget.ImageButton;
 import android.widget.LinearLayout;
 import android.widget.TextView;
+import android.widget.Toast;
 
 import androidx.activity.OnBackPressedCallback;
 import androidx.annotation.NonNull;
@@ -33,13 +34,19 @@ import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 
 /**
- * Biometric + Rust-verified 4–6 digit PIN gate presented on cold launch and
- * whenever the application returns from background.
+ * Biometric + Rust-verified 4–6 digit PIN gate presented on cold launch,
+ * background return, and Change PIN verification flows.
  */
 public class VaultLockActivity extends AppCompatActivity {
 
+    public static final String EXTRA_CHANGE_PIN = "extra_change_pin";
+
     private static final int MIN_PIN_LENGTH = 4;
     private static final int MAX_PIN_LENGTH = 6;
+
+    private static final int STAGE_VERIFY_CURRENT = 0;
+    private static final int STAGE_ENTER_NEW = 1;
+    private static final int STAGE_CONFIRM_NEW = 2;
 
     private final StringBuilder enteredPin = new StringBuilder(MAX_PIN_LENGTH);
     private final View[] pinDots = new View[MAX_PIN_LENGTH];
@@ -57,6 +64,8 @@ public class VaultLockActivity extends AppCompatActivity {
     private boolean canUseDeviceCredential = false;
     private boolean biometricAutoPrompted = false;
     private boolean setupConfirmStep = false;
+    private boolean changePinMode = false;
+    private int changePinStage = STAGE_VERIFY_CURRENT;
     private boolean busy = false;
     private String pendingSetupPin = null;
 
@@ -65,6 +74,9 @@ public class VaultLockActivity extends AppCompatActivity {
         super.onCreate(savedInstanceState);
         getWindow().addFlags(WindowManager.LayoutParams.FLAG_SECURE);
         setContentView(R.layout.activity_vault_lock);
+
+        changePinMode = getIntent().getBooleanExtra(EXTRA_CHANGE_PIN, false) && PinStorage.hasPin(this);
+        changePinStage = STAGE_VERIFY_CURRENT;
 
         bindViews();
         configureBackPress();
@@ -76,6 +88,8 @@ public class VaultLockActivity extends AppCompatActivity {
     protected void onNewIntent(@NonNull Intent intent) {
         super.onNewIntent(intent);
         setIntent(intent);
+        changePinMode = intent.getBooleanExtra(EXTRA_CHANGE_PIN, false) && PinStorage.hasPin(this);
+        changePinStage = STAGE_VERIFY_CURRENT;
         enteredPin.setLength(0);
         setupConfirmStep = false;
         pendingSetupPin = null;
@@ -87,11 +101,15 @@ public class VaultLockActivity extends AppCompatActivity {
     @Override
     protected void onResume() {
         super.onResume();
-        if (VaultSessionManager.getInstance().isUnlocked()) {
+        if (!changePinMode && VaultSessionManager.getInstance().isUnlocked()) {
             proceedAfterUnlock();
             return;
         }
-        if (PinStorage.hasPin(this) && !biometricAutoPrompted && (canUseBiometric || canUseDeviceCredential)) {
+        boolean shouldPromptBio = PinStorage.hasPin(this)
+                && (!changePinMode || changePinStage == STAGE_VERIFY_CURRENT)
+                && !biometricAutoPrompted
+                && (canUseBiometric || canUseDeviceCredential);
+        if (shouldPromptBio) {
             biometricAutoPrompted = true;
             mainHandler.post(this::launchBiometricPrompt);
         }
@@ -155,7 +173,11 @@ public class VaultLockActivity extends AppCompatActivity {
         getOnBackPressedDispatcher().addCallback(this, new OnBackPressedCallback(true) {
             @Override
             public void handleOnBackPressed() {
-                moveTaskToBack(true);
+                if (changePinMode && VaultSessionManager.getInstance().isUnlocked()) {
+                    finish();
+                } else {
+                    moveTaskToBack(true);
+                }
             }
         });
     }
@@ -179,7 +201,15 @@ public class VaultLockActivity extends AppCompatActivity {
                     public void onAuthenticationSucceeded(@NonNull BiometricPrompt.AuthenticationResult result) {
                         PinStorage.resetFailures(VaultLockActivity.this);
                         VaultSessionManager.getInstance().markUnlocked();
-                        proceedAfterUnlock();
+                        if (changePinMode) {
+                            changePinStage = STAGE_ENTER_NEW;
+                            enteredPin.setLength(0);
+                            pendingSetupPin = null;
+                            updateDotsAndConfirmButton();
+                            refreshHeaderState();
+                        } else {
+                            proceedAfterUnlock();
+                        }
                     }
 
                     @Override
@@ -194,9 +224,14 @@ public class VaultLockActivity extends AppCompatActivity {
         if (!PinStorage.hasPin(this) || biometricPrompt == null) {
             return;
         }
+        if (changePinMode && changePinStage != STAGE_VERIFY_CURRENT) {
+            return;
+        }
         BiometricPrompt.PromptInfo.Builder builder = new BiometricPrompt.PromptInfo.Builder()
                 .setTitle(getString(R.string.app_name))
-                .setSubtitle("Verify fingerprint to unlock Zenith Vault");
+                .setSubtitle(changePinMode
+                        ? "Confirm identity before changing Vault PIN"
+                        : "Verify fingerprint to unlock Zenith Vault");
 
         if (canUseBiometric) {
             builder.setAllowedAuthenticators(
@@ -228,18 +263,39 @@ public class VaultLockActivity extends AppCompatActivity {
                 tvLockSubtitle.setText(R.string.create_pin_hint);
             }
             tvLockSubtitle.setTextColor(ContextCompat.getColor(this, R.color.text_secondary));
+            return;
+        }
+
+        if (changePinMode) {
+            if (changePinStage == STAGE_ENTER_NEW) {
+                btnBiometricUnlock.setVisibility(View.GONE);
+                tvLockTitle.setText(R.string.new_pin_title);
+                tvLockSubtitle.setText(R.string.new_pin_hint);
+                tvLockSubtitle.setTextColor(ContextCompat.getColor(this, R.color.text_secondary));
+                return;
+            }
+            if (changePinStage == STAGE_CONFIRM_NEW) {
+                btnBiometricUnlock.setVisibility(View.GONE);
+                tvLockTitle.setText(R.string.confirm_new_pin_title);
+                tvLockSubtitle.setText(R.string.confirm_new_pin_hint);
+                tvLockSubtitle.setTextColor(ContextCompat.getColor(this, R.color.text_secondary));
+                return;
+            }
+            tvLockTitle.setText(R.string.verify_current_pin_title);
+            tvLockSubtitle.setText(R.string.verify_current_pin_hint);
         } else {
             tvLockTitle.setText(R.string.unlock_pin_title);
             tvLockSubtitle.setText(R.string.unlock_pin_hint);
-            tvLockSubtitle.setTextColor(ContextCompat.getColor(this, R.color.text_secondary));
-            if (canUseBiometric || canUseDeviceCredential) {
-                btnBiometricUnlock.setVisibility(View.VISIBLE);
-                tvBiometricLabel.setText(canUseBiometric
-                        ? getString(R.string.unlock_biometric)
-                        : "Unlock with Device Lock");
-            } else {
-                btnBiometricUnlock.setVisibility(View.GONE);
-            }
+        }
+
+        tvLockSubtitle.setTextColor(ContextCompat.getColor(this, R.color.text_secondary));
+        if (canUseBiometric || canUseDeviceCredential) {
+            btnBiometricUnlock.setVisibility(View.VISIBLE);
+            tvBiometricLabel.setText(canUseBiometric
+                    ? getString(R.string.unlock_biometric)
+                    : "Unlock with Device Lock");
+        } else {
+            btnBiometricUnlock.setVisibility(View.GONE);
         }
     }
 
@@ -268,10 +324,23 @@ public class VaultLockActivity extends AppCompatActivity {
         String candidate = enteredPin.toString();
 
         if (!PinStorage.hasPin(this)) {
-            handlePinSetupStep(candidate);
+            handlePinSetupStep(candidate, false);
             return;
         }
 
+        if (changePinMode) {
+            if (changePinStage == STAGE_VERIFY_CURRENT) {
+                verifyCurrentPin(candidate);
+            } else {
+                handleChangePinNewStep(candidate);
+            }
+            return;
+        }
+
+        verifyCurrentPin(candidate);
+    }
+
+    private void verifyCurrentPin(@NonNull String candidate) {
         int cooldownSec = PinStorage.getRemainingCooldownSeconds(this);
         if (cooldownSec > 0) {
             showPinError(getString(R.string.pin_cooldown_error, cooldownSec));
@@ -291,7 +360,15 @@ public class VaultLockActivity extends AppCompatActivity {
                 if (valid) {
                     PinStorage.resetFailures(this);
                     VaultSessionManager.getInstance().markUnlocked();
-                    proceedAfterUnlock();
+                    if (changePinMode) {
+                        changePinStage = STAGE_ENTER_NEW;
+                        enteredPin.setLength(0);
+                        pendingSetupPin = null;
+                        updateDotsAndConfirmButton();
+                        refreshHeaderState();
+                    } else {
+                        proceedAfterUnlock();
+                    }
                 } else {
                     PinStorage.recordFailedAttempt(this);
                     int waitSec = PinStorage.getRemainingCooldownSeconds(this);
@@ -305,7 +382,28 @@ public class VaultLockActivity extends AppCompatActivity {
         });
     }
 
-    private void handlePinSetupStep(@NonNull String candidate) {
+    private void handleChangePinNewStep(@NonNull String candidate) {
+        if (changePinStage == STAGE_ENTER_NEW) {
+            pendingSetupPin = candidate;
+            changePinStage = STAGE_CONFIRM_NEW;
+            enteredPin.setLength(0);
+            updateDotsAndConfirmButton();
+            refreshHeaderState();
+            return;
+        }
+
+        if (!candidate.equals(pendingSetupPin)) {
+            pendingSetupPin = null;
+            changePinStage = STAGE_ENTER_NEW;
+            showPinError(getString(R.string.pin_mismatch_error));
+            tvLockTitle.setText(R.string.new_pin_title);
+            return;
+        }
+
+        commitHashedPin(candidate, true);
+    }
+
+    private void handlePinSetupStep(@NonNull String candidate, boolean updatingExisting) {
         if (!setupConfirmStep) {
             pendingSetupPin = candidate;
             setupConfirmStep = true;
@@ -323,14 +421,19 @@ public class VaultLockActivity extends AppCompatActivity {
             return;
         }
 
+        commitHashedPin(candidate, updatingExisting);
+    }
+
+    private void commitHashedPin(@NonNull String newPin, boolean updatingExisting) {
         setBusyState(true);
         cryptoExecutor.execute(() -> {
-            String phcHash = RustBridge.hashPin(candidate);
+            String phcHash = RustBridge.hashPin(newPin);
             mainHandler.post(() -> {
                 setBusyState(false);
                 if (TextUtils.isEmpty(phcHash)) {
                     pendingSetupPin = null;
                     setupConfirmStep = false;
+                    changePinStage = updatingExisting ? STAGE_ENTER_NEW : STAGE_VERIFY_CURRENT;
                     showPinError(getString(R.string.pin_mismatch_error));
                     return;
                 }
@@ -338,6 +441,9 @@ public class VaultLockActivity extends AppCompatActivity {
                 pendingSetupPin = null;
                 setupConfirmStep = false;
                 VaultSessionManager.getInstance().markUnlocked();
+                if (updatingExisting) {
+                    Toast.makeText(this, "Vault PIN updated", Toast.LENGTH_SHORT).show();
+                }
                 proceedAfterUnlock();
             });
         });

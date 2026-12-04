@@ -23,7 +23,6 @@ import androidx.activity.result.contract.ActivityResultContracts;
 import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
 import androidx.appcompat.app.AlertDialog;
-import androidx.appcompat.app.AppCompatActivity;
 import androidx.recyclerview.widget.GridLayoutManager;
 import androidx.recyclerview.widget.LinearLayoutManager;
 import androidx.recyclerview.widget.RecyclerView;
@@ -34,6 +33,7 @@ import com.zenith.vaultplayer.auth.PinStorage;
 import com.zenith.vaultplayer.auth.VaultLockActivity;
 import com.zenith.vaultplayer.auth.VaultSessionManager;
 import com.zenith.vaultplayer.player.PlayerActivity;
+import com.zenith.vaultplayer.security.BaseSecureActivity;
 import com.zenith.vaultplayer.vault.VaultDatabaseHelper;
 import com.zenith.vaultplayer.vault.VaultStorageManager;
 import com.zenith.vaultplayer.vault.VaultVideoItem;
@@ -47,7 +47,7 @@ import java.util.Locale;
  * app-private storage, with real-time search, size/date/name sorting, rename,
  * Change PIN access, atomic import/hide, and restore flows.
  */
-public class GalleryActivity extends AppCompatActivity {
+public class GalleryActivity extends BaseSecureActivity {
 
     private RecyclerView recyclerVideos;
     private SwipeRefreshLayout swipeRefresh;
@@ -292,16 +292,23 @@ public class GalleryActivity extends AppCompatActivity {
             }
         }
 
-        new AlertDialog.Builder(this)
+        AlertDialog dialog = new AlertDialog.Builder(this)
                 .setTitle("Sort Private Vault")
-                .setSingleChoiceItems(labels, checked, (dialog, which) -> {
+                .setSingleChoiceItems(labels, checked, (d, which) -> {
                     currentSortOrder = orders[which];
                     PinStorage.saveSortOrder(this, currentSortOrder);
                     refreshVaultList();
-                    dialog.dismiss();
+                    d.dismiss();
                 })
                 .setNegativeButton("Cancel", null)
-                .show();
+                .create();
+        showDialogWithoutFocusBlur(dialog);
+    }
+
+    private void showDialogWithoutFocusBlur(@NonNull AlertDialog dialog) {
+        setSuppressWindowFocusBlur(true);
+        dialog.setOnDismissListener(d -> setSuppressWindowFocusBlur(false));
+        dialog.show();
     }
 
     private void startVaultImport(@NonNull List<String> uriStrings) {
@@ -370,9 +377,9 @@ public class GalleryActivity extends AppCompatActivity {
 
     private void showItemActionDialog(@NonNull VaultVideoItem item) {
         String[] actions = {"Rename", "Restore to Gallery", "Delete Permanently"};
-        new AlertDialog.Builder(this)
+        AlertDialog dialog = new AlertDialog.Builder(this)
                 .setTitle(item.getDisplayTitle())
-                .setItems(actions, (dialog, which) -> {
+                .setItems(actions, (d, which) -> {
                     if (which == 0) {
                         showRenameDialog(item);
                     } else if (which == 1) {
@@ -381,7 +388,8 @@ public class GalleryActivity extends AppCompatActivity {
                         confirmPermanentDelete(item);
                     }
                 })
-                .show();
+                .create();
+        showDialogWithoutFocusBlur(dialog);
     }
 
     private void showRenameDialog(@NonNull VaultVideoItem item) {
@@ -396,10 +404,10 @@ public class GalleryActivity extends AppCompatActivity {
         input.setSelection(input.getText().length());
         container.addView(input);
 
-        new AlertDialog.Builder(this)
+        AlertDialog dialog = new AlertDialog.Builder(this)
                 .setTitle("Rename Video")
                 .setView(container)
-                .setPositiveButton("Save", (dialog, which) -> {
+                .setPositiveButton("Save", (d, which) -> {
                     String newTitle = input.getText().toString().trim();
                     if (TextUtils.isEmpty(newTitle)) {
                         Toast.makeText(this, "Title cannot be empty", Toast.LENGTH_SHORT).show();
@@ -408,17 +416,19 @@ public class GalleryActivity extends AppCompatActivity {
                     vaultStorage.renameVideo(item.getId(), newTitle, this::refreshVaultList);
                 })
                 .setNegativeButton("Cancel", null)
-                .show();
+                .create();
+        showDialogWithoutFocusBlur(dialog);
     }
 
     private void confirmRestoreToGallery(@NonNull VaultVideoItem item) {
-        new AlertDialog.Builder(this)
+        AlertDialog dialog = new AlertDialog.Builder(this)
                 .setTitle("Restore to Gallery")
                 .setMessage("Export \"" + item.getDisplayTitle() + "\" back to Movies/ZenithRestored?")
                 .setPositiveButton("Restore & Remove", (d, w) -> performRestore(item, true))
                 .setNeutralButton("Keep Vault Copy", (d, w) -> performRestore(item, false))
                 .setNegativeButton("Cancel", null)
-                .show();
+                .create();
+        showDialogWithoutFocusBlur(dialog);
     }
 
     private void performRestore(@NonNull VaultVideoItem item, boolean removeFromVault) {
@@ -443,7 +453,7 @@ public class GalleryActivity extends AppCompatActivity {
     }
 
     private void confirmPermanentDelete(@NonNull VaultVideoItem item) {
-        new AlertDialog.Builder(this)
+        AlertDialog dialog = new AlertDialog.Builder(this)
                 .setTitle("Delete Permanently")
                 .setMessage("Permanently erase \"" + item.getDisplayTitle() + "\" from the private vault?")
                 .setPositiveButton("Delete", (d, w) -> vaultStorage.deletePermanently(item, () -> {
@@ -451,7 +461,8 @@ public class GalleryActivity extends AppCompatActivity {
                     refreshVaultList();
                 }))
                 .setNegativeButton("Cancel", null)
-                .show();
+                .create();
+        showDialogWithoutFocusBlur(dialog);
     }
 
     private void openVideoPlayer(@NonNull VaultVideoItem item) {

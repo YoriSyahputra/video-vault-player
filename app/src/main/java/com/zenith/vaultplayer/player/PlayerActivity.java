@@ -21,7 +21,6 @@ import android.widget.TextView;
 import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
 import androidx.annotation.OptIn;
-import androidx.appcompat.app.AppCompatActivity;
 import androidx.core.view.WindowCompat;
 import androidx.core.view.WindowInsetsCompat;
 import androidx.core.view.WindowInsetsControllerCompat;
@@ -40,6 +39,7 @@ import androidx.media3.ui.PlayerView;
 import com.zenith.vaultplayer.R;
 import com.zenith.vaultplayer.auth.VaultSessionManager;
 import com.zenith.vaultplayer.core.RustBridge;
+import com.zenith.vaultplayer.security.BaseSecureActivity;
 
 import java.util.Locale;
 
@@ -49,7 +49,7 @@ import java.util.Locale;
  * and orientation lock.
  */
 @OptIn(markerClass = UnstableApi.class)
-public class PlayerActivity extends AppCompatActivity {
+public class PlayerActivity extends BaseSecureActivity {
 
     public static final String EXTRA_VIDEO_URI = "extra_video_uri";
     public static final String EXTRA_VIDEO_TITLE = "extra_video_title";
@@ -186,6 +186,13 @@ public class PlayerActivity extends AppCompatActivity {
         }
         updatePlayPauseIcon();
         scheduleControlsAutoHide();
+    }
+
+    @Override
+    protected void onPrivacyShieldActivated() {
+        if (player != null && player.isPlaying()) {
+            player.pause();
+        }
     }
 
     @Override

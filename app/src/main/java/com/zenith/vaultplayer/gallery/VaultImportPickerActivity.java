@@ -14,13 +14,13 @@ import androidx.activity.result.ActivityResultLauncher;
 import androidx.activity.result.contract.ActivityResultContracts;
 import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
-import androidx.appcompat.app.AppCompatActivity;
 import androidx.core.content.ContextCompat;
 import androidx.recyclerview.widget.GridLayoutManager;
 import androidx.recyclerview.widget.RecyclerView;
 
 import com.zenith.vaultplayer.R;
 import com.zenith.vaultplayer.auth.VaultSessionManager;
+import com.zenith.vaultplayer.security.BaseSecureActivity;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -30,7 +30,7 @@ import java.util.Locale;
  * Multi-select picker over device MediaStore videos (with SAF document fallback)
  * returning canonical URIs so originals can be moved and hidden from the system Gallery.
  */
-public class VaultImportPickerActivity extends AppCompatActivity {
+public class VaultImportPickerActivity extends BaseSecureActivity {
 
     public static final String EXTRA_SELECTED_URIS = "extra_selected_uris";
 

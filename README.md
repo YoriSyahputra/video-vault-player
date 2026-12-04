@@ -2,7 +2,7 @@
 
 # Zenith Player
 
-**Ultra-lightweight, offline Android local video player built with Native Java and a Rust JNI core — featuring precision horizontal gesture scrubbing and Biometric/PIN vault security.**
+**Ultra-lightweight, offline Android private video vault & player built with Native Java and a Rust JNI core — featuring isolated storage, precision horizontal gesture scrubbing, Biometric/PIN security, and Recent Apps privacy blur.**
 
 [![Build Zenith Player APK](https://github.com/YoriSyahputra/video-vault-player/actions/workflows/build-apk.yml/badge.svg)](https://github.com/YoriSyahputra/video-vault-player/actions/workflows/build-apk.yml)
 [![Android](https://img.shields.io/badge/Android-API%2026--35-3DDC84?style=flat-square&logo=android&logoColor=white)](https://developer.android.com)
@@ -17,11 +17,12 @@
 
 ## Feature Highlights
 
-- **Ultra-Low Memory Footprint (<40 MB RAM Target):** Pure Native Java UI without Compose or heavyweight view frameworks, backed by a bounded 6 MiB thumbnail `LruCache`, a 12 MiB Media3 `DefaultLoadControl` buffer, and a stripped `opt-level = "z"` Rust NDK shared library (`libzenith_core.so`, 16 KB ELF page-aligned).
-- **Biometric + Rust-Verified PIN Gate:** Enforces `VaultLockActivity` immediately on cold launch and on resume after backgrounding (`VaultSessionManager`), auto-triggers AndroidX `BiometricPrompt`, and verifies 4–6 digit PINs inside Rust via domain-separated SHA-256 + `Argon2id` (`m=12288 KiB`) and constant-time comparison (`subtle::ConstantTimeEq`).
-- **Frame-Exact Gesture Scrubbing:** Configures `ExoPlayer.setSeekParameters(SeekParameters.EXACT)` and delegates swipe math to Rust (`RustBridge.computeScrubTarget` + `RustBridge.formatScrubHud`) with an adaptive precision curve near zero, 16 ms anti-jitter deadband, throttled live preview seeks, and an exact seek commit on release.
-- **Async Local MediaStore Gallery:** Queries `MediaStore.Video.Media.EXTERNAL_CONTENT_URI` off the main thread (`VideoRepository`), renders cached 16:9 thumbnails (`ThumbnailLoader`), and toggles smoothly between a 2-column Grid and List layout.
-- **AMOLED Adaptive Vector Branding:** Pitch-black `#000000` UI and adaptive vector launcher icon (`ic_launcher`, `ic_launcher_round`) featuring a neon purple/cyan vault shield framing a sharp play glyph.
+- **True Private Video Vault (Hidden from System Gallery):** Imports videos atomically into app-private internal storage (`filesDir/vault/<uuid>.zvlt`) and extracts JPEG frames into `filesDir/vault_thumbs/<uuid>.jpg`, both shielded with `.nomedia` files and indexed in a local SQLite database (`VaultDatabaseHelper`). Buffered streaming copies are byte-size verified before invoking `MediaStore.createDeleteRequest` (API 30+; direct delete on API < 30) so originals vanish from Android's Gallery/Photos app. Includes **Restore to Gallery** (`Movies/ZenithRestored`) per item.
+- **Biometric + Rust-Verified PIN Gate & Change PIN:** Locks immediately on cold launch and background return (`VaultSessionManager`), auto-triggers AndroidX `BiometricPrompt`, and verifies 4–6 digit PINs inside Rust (`RustBridge.verifyPin` / `RustBridge.hashPin`) via domain-separated SHA-256 + `Argon2id` (`m=12288 KiB`) and constant-time comparison (`subtle::ConstantTimeEq`). Includes an in-app **Change PIN** flow that re-verifies identity before updating the stored hash.
+- **Vault Management (Search, File-Size Sort, Rename):** Real-time case-insensitive substring search bar, persisted sorting (**Date Added: Newest**, **Size: Smallest to Largest**, **Size: Largest to Smallest**, **Name: A–Z**), Grid/List layout toggle, and per-item `⋮` / long-press actions (**Rename**, **Restore to Gallery**, **Delete Permanently**).
+- **Frame-Exact Gesture Scrubbing & Mute Toggle:** Feeds `.zvlt` files directly through Media3 `DefaultDataSource` + `ExoPlayer` with `SeekParameters.EXACT`, delegates swipe math to Rust (`RustBridge.computeScrubTarget` + `RustBridge.formatScrubHud`), and pairs gestures with an on-screen **Mute / Unmute** button synced with right-side vertical volume swipes.
+- **Recent Apps / Task Switcher Privacy Blur:** Shared `BaseSecureActivity` applies Android 12+ `RenderEffect.createBlurEffect(45f, 45f, Shader.TileMode.CLAMP)` + a translucent dark frost shield (opaque dark shield on API < 31) on `onWindowFocusChanged(false)` and `onPause()`, while auto-pausing playback so private frames, titles, and thumbnails stay hidden in the Android Recents switcher.
+- **Low-Memory Footprint & Adaptive Branding:** Pure Native Java UI, 6 MiB `LruCache` thumbnail decoding, 12 MiB `DefaultLoadControl` buffer, stripped 16 KB ELF-aligned `libzenith_core.so`, and pitch-black `#000000` AMOLED adaptive vector shield branding.
 
 ---
 
@@ -30,66 +31,76 @@
 ```text
 video-vault-player/
 ├── .github/workflows/
-│   └── build-apk.yml                    # CI: cargo test + cargo-ndk + Gradle debug APK
-├── gradle.properties                    # Low-RAM Gradle flags (-Xmx1536m, daemon=false)
+│   └── build-apk.yml                         # CI: cargo test + cargo-ndk + Gradle debug APK
+├── gradle.properties                         # Low-RAM Gradle flags (-Xmx1536m, daemon=false)
 ├── rust-core/
-│   ├── .cargo/config.toml               # aarch64-linux-android 16KB page-size linker flag
-│   ├── Cargo.toml                       # cdylib: jni, argon2, sha2, subtle, rand_core
-│   └── src/lib.rs                       # Argon2id PIN hashing/verify + scrubbing & HUD engine
+│   ├── .cargo/config.toml                    # aarch64-linux-android 16KB page-size linker flag
+│   ├── Cargo.toml                            # cdylib: jni, argon2, sha2, subtle, rand_core
+│   └── src/lib.rs                            # Argon2id PIN hashing/verify + scrubbing & HUD math
 └── app/
-    ├── build.gradle                     # SDK 26..35, NDK 27.2, Media3, Biometric, cargoNdkBuild
+    ├── build.gradle                          # SDK 26..35, NDK 27.2, Media3, Biometric, cargoNdkBuild
     └── src/main/
         ├── AndroidManifest.xml
-        ├── res/                         # Pitch-black AMOLED layouts, vector icons & adaptive launcher
+        ├── res/                              # AMOLED layouts, vector icons & adaptive launcher
         └── java/com/zenith/vaultplayer/
-            ├── ZenithApp.java           # Initializes global VaultSessionManager lifecycle hook
+            ├── ZenithApp.java                # Initializes global VaultSessionManager lifecycle hook
             ├── core/
-            │   └── RustBridge.java      # JNI bindings to libzenith_core.so
+            │   └── RustBridge.java           # JNI bindings to libzenith_core.so
+            ├── security/
+            │   └── BaseSecureActivity.java   # Recent Apps RenderEffect blur + frost privacy shield
             ├── auth/
             │   ├── VaultSessionManager.java  # Cold-launch & background re-lock enforcement
-            │   ├── PinStorage.java           # PHC Argon2id hash & cooldown persistence
-            │   └── VaultLockActivity.java    # BiometricPrompt + dark numeric 4–6 digit keypad
+            │   ├── PinStorage.java           # PHC Argon2id hash, cooldown & sort order persistence
+            │   └── VaultLockActivity.java    # BiometricPrompt, dark keypad & Change PIN flow
+            ├── vault/
+            │   ├── VaultVideoItem.java       # Private vault record & size/duration/MIME helpers
+            │   ├── VaultDatabaseHelper.java  # SQLite metadata index, LIKE search & size sorting
+            │   └── VaultStorageManager.java  # Buffered .zvlt import, integrity check & gallery restore
             ├── gallery/
-            │   ├── VideoItem.java            # Video metadata & duration/size/resolution formatters
-            │   ├── VideoRepository.java      # Background MediaStore video indexer
-            │   ├── ThumbnailLoader.java      # 6 MiB LruCache async thumbnail decoder
-            │   ├── VideoAdapter.java         # 2-column Grid & List RecyclerView adapter
-            │   └── GalleryActivity.java      # Runtime permissions, refresh & vault lock button
+            │   ├── VideoItem.java            # Public MediaStore entry used during import picking
+            │   ├── VideoRepository.java      # Background MediaStore indexer for import picker
+            │   ├── ThumbnailLoader.java      # 6 MiB LruCache for vault JPEG & picker thumbnails
+            │   ├── VideoAdapter.java         # Grid/List vault adapter with overflow & long-press menu
+            │   ├── PickerVideoAdapter.java   # Multi-select grid adapter for public video import
+            │   ├── VaultImportPickerActivity.java # Multi-select MediaStore + SAF import picker
+            │   └── GalleryActivity.java      # Vault home: search, size sort, rename, + FAB & Change PIN
             └── player/
-                ├── PlayerGestureOverlayView.java # Touch router (scrub/brightness/volume/taps)
-                └── PlayerActivity.java           # Immersive Media3 ExoPlayer + HUD + controls
+                ├── PlayerGestureOverlayView.java # Precision gesture router (scrub/brightness/volume/taps)
+                └── PlayerActivity.java           # Immersive Media3 ExoPlayer, HUD, mute & controls
 ```
 
 ---
 
-## Gesture Controls
+## Gesture & Player Controls
 
-| Area | Action | HUD Feedback |
+| Area / Control | Action | HUD / Player Feedback |
 | :--- | :--- | :--- |
 | **Anywhere / Center** | Horizontal Swipe | `[+00:04] (01:23 / 05:40)` with throttled & final exact seek |
 | **Left Half** | Vertical Swipe | Sun icon + bar + `Brightness XX%` (`screenBrightness`) |
-| **Right Half** | Vertical Swipe | Volume icon + bar + `Volume XX%` (`STREAM_MUSIC`, no OS popup) |
+| **Right Half** | Vertical Swipe | Volume icon + bar + `Volume XX%` (`STREAM_MUSIC`; auto-unmutes when raised) |
 | **Left 40%** | Double Tap | `-10s` exact jump with left neon purple ripple badge |
 | **Center 20%** | Double Tap | Toggle Play / Pause |
 | **Right 40%** | Double Tap | `+10s` exact jump with right neon cyan ripple badge |
 | **Anywhere** | Single Tap | Show / hide top & bottom player controls (auto-hides in 3.5s) |
-
-Top bar controls also include **Aspect Ratio** (`FIT` → `ZOOM` → `FILL`) and **Screen Rotation Lock** (`SCREEN_ORIENTATION_LOCKED` toggle).
+| **Mute Button** | Tap `volume_up` / `volume_off` | Toggles `player.setVolume(0f)` / restores `lastPlayerVolume` |
+| **Top Bar** | Aspect / Rotation Lock | Cycles `FIT` → `ZOOM` → `FILL` and toggles `SCREEN_ORIENTATION_LOCKED` |
 
 ---
 
 ## Usage Guide
 
 1. **First Launch PIN & Biometric Setup:**
-   - On cold launch, `VaultLockActivity` prompts you to create and confirm a **4–6 digit PIN** using the dark numeric keypad.
-   - Your PIN is pre-hashed with domain-separated SHA-256 and salted `Argon2id` inside `libzenith_core.so`; only the PHC hash is stored locally.
-   - On subsequent opens or when returning from the background, Android's native `BiometricPrompt` triggers automatically alongside the **Use Vault PIN** fallback.
-2. **Gallery Permissions & Browsing:**
-   - Grant video access (`READ_MEDIA_VIDEO` / selected media on Android 13–16, or `READ_EXTERNAL_STORAGE` on Android 8–12).
-   - Browse indexed local videos in **Grid** or **List** layout, pull down to refresh, or tap the lock icon in the top bar to immediately re-lock the vault.
-3. **Frame-Exact Playback & Scrubbing:**
-   - Tap any video to launch `PlayerActivity` in fullscreen immersive mode.
-   - Drag horizontally across the screen to scrub frame-by-frame with live HUD timecodes, or swipe vertically on the left/right edges to fine-tune brightness and media volume.
+   - On cold launch, `VaultLockActivity` prompts you to create and confirm a **4–6 digit PIN** via the dark numeric keypad.
+   - Your PIN is pre-hashed with SHA-256 and salted `Argon2id` inside `libzenith_core.so`; subsequent unlocks auto-trigger `BiometricPrompt` with PIN fallback.
+   - Tap the **Key icon** in the Main Menu top bar at any time to run the **Change PIN** flow (verifies current PIN or biometric before hashing and saving a new PIN).
+2. **Import & Hide Videos (`+` FAB):**
+   - Tap the bottom-right **`+` FAB** to open the multi-select video picker (with `Files` SAF fallback), select clips, and tap **Import & Hide Selected**.
+   - Videos are buffered into `filesDir/vault/<uuid>.zvlt`, byte-verified, thumbnailed privately, indexed in SQLite, and submitted to `MediaStore.createDeleteRequest` so originals disappear from your public Gallery.
+3. **Search, Sort, Rename & Restore:**
+   - Filter in real time via the **Search** bar, tap **Sort** to order by file size (`Smallest` / `Largest`), date, or name, and tap `⋮` (or long-press) on any video card to **Rename**, **Restore to Gallery** (`Movies/ZenithRestored`), or **Delete Permanently**.
+4. **Frame-Exact Playback & Privacy Protection:**
+   - Tap any vault video for fullscreen playback with precision horizontal gesture scrubbing and the **Mute** button.
+   - Switching to Recent Apps or losing window focus blurs the screen (Android 12+ `RenderEffect` + dark frost shield), pauses active playback, and locks the vault upon backgrounding.
 
 ---
 
@@ -120,8 +131,6 @@ cargo test --manifest-path rust-core/Cargo.toml
 The Gradle `:app:cargoNdkBuild` task automatically compiles `rust-core` for `arm64-v8a` (`--platform 26`) into `app/src/main/jniLibs/arm64-v8a/libzenith_core.so` before packaging `app/build/outputs/apk/debug/app-debug.apk`.
 
 ### Wireless ADB Deployment
-
-Pair and connect your Android device over Wi-Fi debugging, verify it is online, and install the debug APK:
 
 ```bash
 adb connect <DEVICE_IP>:<PORT>

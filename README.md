@@ -2,7 +2,7 @@
 
 # Zenith Player
 
-**Ultra-lightweight, offline Android local video player built with Native Java and a Rust JNI core — featuring frame-exact UC Browser-style gesture scrubbing and Biometric/PIN vault security.**
+**Ultra-lightweight, offline Android local video player built with Native Java and a Rust JNI core — featuring precision horizontal gesture scrubbing and Biometric/PIN vault security.**
 
 [![Build Zenith Player APK](https://github.com/YoriSyahputra/video-vault-player/actions/workflows/build-apk.yml/badge.svg)](https://github.com/YoriSyahputra/video-vault-player/actions/workflows/build-apk.yml)
 [![Android](https://img.shields.io/badge/Android-API%2026--35-3DDC84?style=flat-square&logo=android&logoColor=white)](https://developer.android.com)
@@ -19,7 +19,7 @@
 
 - **Ultra-Low Memory Footprint (<40 MB RAM Target):** Pure Native Java UI without Compose or heavyweight view frameworks, backed by a bounded 6 MiB thumbnail `LruCache`, a 12 MiB Media3 `DefaultLoadControl` buffer, and a stripped `opt-level = "z"` Rust NDK shared library (`libzenith_core.so`, 16 KB ELF page-aligned).
 - **Biometric + Rust-Verified PIN Gate:** Enforces `VaultLockActivity` immediately on cold launch and on resume after backgrounding (`VaultSessionManager`), auto-triggers AndroidX `BiometricPrompt`, and verifies 4–6 digit PINs inside Rust via domain-separated SHA-256 + `Argon2id` (`m=12288 KiB`) and constant-time comparison (`subtle::ConstantTimeEq`).
-- **Frame-Exact UC Browser-Style Scrubbing:** Configures `ExoPlayer.setSeekParameters(SeekParameters.EXACT)` and delegates swipe math to Rust (`RustBridge.computeScrubTarget` + `RustBridge.formatScrubHud`) with an adaptive precision curve near zero, 16 ms anti-jitter deadband, throttled live preview seeks, and an exact seek commit on release.
+- **Frame-Exact Gesture Scrubbing:** Configures `ExoPlayer.setSeekParameters(SeekParameters.EXACT)` and delegates swipe math to Rust (`RustBridge.computeScrubTarget` + `RustBridge.formatScrubHud`) with an adaptive precision curve near zero, 16 ms anti-jitter deadband, throttled live preview seeks, and an exact seek commit on release.
 - **Async Local MediaStore Gallery:** Queries `MediaStore.Video.Media.EXTERNAL_CONTENT_URI` off the main thread (`VideoRepository`), renders cached 16:9 thumbnails (`ThumbnailLoader`), and toggles smoothly between a 2-column Grid and List layout.
 - **AMOLED Adaptive Vector Branding:** Pitch-black `#000000` UI and adaptive vector launcher icon (`ic_launcher`, `ic_launcher_round`) featuring a neon purple/cyan vault shield framing a sharp play glyph.
 

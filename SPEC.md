@@ -2,7 +2,7 @@
 
 ## 1. Objective
 
-Build an ultra-lightweight, offline Android local video player using **Native Java (Android SDK)** and a **Rust JNI core (`cargo-ndk`)**. Prioritize low RAM usage (<40MB), smooth high-refresh-rate UI, frame-exact UC Browser-style horizontal scrubbing, biometric/PIN lock, and custom launcher branding.
+Build an ultra-lightweight, offline Android local video player using **Native Java (Android SDK)** and a **Rust JNI core (`cargo-ndk`)**. Prioritize low RAM usage (<40MB), smooth high-refresh-rate UI, precision horizontal gesture scrubbing, biometric/PIN lock, and custom launcher branding.
 
 ## 2. Tech Stack & Constraints
 
@@ -30,7 +30,7 @@ Build an ultra-lightweight, offline Android local video player using **Native Ja
 - Query `MediaStore.Video.Media.EXTERNAL_CONTENT_URI` on a background thread.
 - Display RecyclerView grid/list with video thumbnails, title, duration, and file size.
 
-### 3.3 Frame-Exact Gesture Video Player (UC Browser Style)
+### 3.3 Frame-Exact Gesture Video Player
 
 - Fullscreen immersive mode (`PlayerView` + `SeekParameters.EXACT`).
 - **Horizontal Swipe (Anywhere / Center):**

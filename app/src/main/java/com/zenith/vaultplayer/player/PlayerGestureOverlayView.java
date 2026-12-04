@@ -11,7 +11,7 @@ import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
 
 /**
- * Fullscreen touch overlay routing UC Browser-style gestures:
+ * Fullscreen touch overlay routing precision horizontal gesture scrubbing and media controls:
  * <ul>
  *   <li>Horizontal swipe anywhere/center: exact timeline scrub</li>
  *   <li>Vertical swipe left half: window brightness</li>

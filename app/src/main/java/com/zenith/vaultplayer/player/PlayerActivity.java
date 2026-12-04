@@ -43,7 +43,7 @@ import java.util.Locale;
 
 /**
  * Fullscreen Media3 video player featuring {@link SeekParameters#EXACT} scrubbing
- * powered by Rust JNI, UC Browser-style touch gestures, aspect ratio cycling,
+ * powered by Rust JNI, precision horizontal gesture scrubbing, aspect ratio cycling,
  * and orientation lock.
  */
 @OptIn(markerClass = UnstableApi.class)

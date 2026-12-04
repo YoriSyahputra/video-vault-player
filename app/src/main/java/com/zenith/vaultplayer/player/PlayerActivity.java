@@ -89,6 +89,7 @@ public class PlayerActivity extends AppCompatActivity {
     private SeekBar playerSeekBar;
     private ImageButton btnPlayPause;
     private ImageButton btnRotationLock;
+    private ImageButton btnMuteToggle;
 
     private Uri videoUri;
     private long fallbackDurationMs = 0L;
@@ -97,6 +98,8 @@ public class PlayerActivity extends AppCompatActivity {
     private boolean controlsVisible = true;
     private boolean rotationLocked = false;
     private int resizeModeIndex = 0;
+    private boolean muted = false;
+    private float lastPlayerVolume = 1.0f;
 
     // Horizontal gesture scrub state
     private boolean horizontalScrubbing = false;
@@ -245,6 +248,7 @@ public class PlayerActivity extends AppCompatActivity {
         playerSeekBar = findViewById(R.id.playerSeekBar);
         btnPlayPause = findViewById(R.id.btnPlayPause);
         btnRotationLock = findViewById(R.id.btnRotationLock);
+        btnMuteToggle = findViewById(R.id.btnMuteToggle);
 
         String title = getIntent().getStringExtra(EXTRA_VIDEO_TITLE);
         tvVideoTitle.setText(!TextUtils.isEmpty(title) ? title : getString(R.string.app_name));
@@ -253,6 +257,7 @@ public class PlayerActivity extends AppCompatActivity {
         findViewById(R.id.btnAspectRatio).setOnClickListener(v -> cycleAspectRatio());
         btnRotationLock.setOnClickListener(v -> toggleRotationLock());
         btnPlayPause.setOnClickListener(v -> togglePlayPause());
+        btnMuteToggle.setOnClickListener(v -> toggleMute());
         findViewById(R.id.btnReplay10).setOnClickListener(v -> jumpRelative(-DOUBLE_TAP_JUMP_MS, true));
         findViewById(R.id.btnForward10).setOnClickListener(v -> jumpRelative(DOUBLE_TAP_JUMP_MS, true));
 
@@ -351,6 +356,9 @@ public class PlayerActivity extends AppCompatActivity {
         });
 
         player.setMediaItem(MediaItem.fromUri(videoUri));
+        if (muted) {
+            player.setVolume(0f);
+        }
         if (resumePositionMs > 0L) {
             player.seekTo(resumePositionMs);
         }
@@ -464,6 +472,38 @@ public class PlayerActivity extends AppCompatActivity {
         }
         scheduleHudHide(900L);
         scheduleControlsAutoHide();
+    }
+
+    private void toggleMute() {
+        if (!muted) {
+            if (player != null) {
+                float current = player.getVolume();
+                lastPlayerVolume = current > 0f ? current : 1.0f;
+                player.setVolume(0f);
+            }
+            muted = true;
+            updateMuteIcon();
+            showIconHud(R.drawable.ic_volume_off, "Muted", 0);
+        } else {
+            clearMuteState();
+            showIconHud(R.drawable.ic_volume, "Unmuted", -1);
+        }
+        scheduleHudHide(800L);
+        scheduleControlsAutoHide();
+    }
+
+    private void clearMuteState() {
+        muted = false;
+        if (player != null) {
+            player.setVolume(lastPlayerVolume > 0f ? lastPlayerVolume : 1.0f);
+        }
+        updateMuteIcon();
+    }
+
+    private void updateMuteIcon() {
+        if (btnMuteToggle != null) {
+            btnMuteToggle.setImageResource(muted ? R.drawable.ic_volume_off : R.drawable.ic_volume);
+        }
     }
 
     private void setControlsVisible(boolean visible) {
@@ -649,13 +689,17 @@ public class PlayerActivity extends AppCompatActivity {
             if (audioManager == null) {
                 return;
             }
+            if (muted && deltaNormalized > 0f) {
+                clearMuteState();
+            }
             volumeAccumulator = Math.max(
                     0f, Math.min(maxMusicVolume, volumeAccumulator + (deltaNormalized * maxMusicVolume)));
             int targetVol = Math.round(volumeAccumulator);
             audioManager.setStreamVolume(AudioManager.STREAM_MUSIC, targetVol, 0);
 
             int pct = Math.round((volumeAccumulator / maxMusicVolume) * 100f);
-            showIconHud(R.drawable.ic_volume, "Volume " + pct + "%", pct);
+            showIconHud(muted ? R.drawable.ic_volume_off : R.drawable.ic_volume,
+                    "Volume " + pct + "%", pct);
         }
 
         @Override
